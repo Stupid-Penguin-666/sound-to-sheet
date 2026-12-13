@@ -1986,7 +1986,7 @@ const parseTm=s=>{s=String(s).trim();const m=/^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(
 
 /* ===== tách nguồn bằng SCNet (MIT, starrytong) chạy bằng onnxruntime-web (MIT). Mô hình đọc từ thư mục models cạnh file HTML. ===== */
 const SC={ort:null,sess:{}};
-const SCM={small:{url:"models/scnet/scnet.int8.onnx",n:"SCNet nhỏ"},large:{url:"models/scnet-large/scnet-large.int8.onnx",n:"SCNet lớn"}};
+const SCM={small:{url:"models/scnet/scnet.int8.onnx",n:"SCNet nhỏ"},large:{url:"models/scnet-large/scnet-large.int8.onnx",parts:2,n:"SCNet lớn"}};
 const SCTG={vocals:[3],inst:[1,2],other:[2]};
 const SCL=485100,SCTN=476,SCF=2049,SCN=4096,SCHP=1024;
 function scResample(x,sr,to){if(Math.abs(sr-to)<1e-3)return x;const n=Math.round(x.length*to/sr),o=new Float32Array(n),r=sr/to;for(let i=0;i<n;i++){const p=i*r,k=Math.floor(p),f=p-k;o[i]=x[k]*(1-f)+(x[k+1]!==undefined?x[k+1]:x[k])*f}return o}
@@ -2007,9 +2007,12 @@ async function scOrt(){if(SC.ort)return SC.ort;
 if(!window.ort)await new Promise((res,rej)=>{const s=document.createElement("script");s.src="models/ort/ort.wasm.min.js";s.onload=res;s.onerror=()=>rej(new Error("Không tải được thư viện onnxruntime trong thư mục models/ort. Cần mở web qua địa chỉ http hoặc https và đưa thư mục models lên cùng chỗ với file HTML."));document.head.appendChild(s)});
 ort.env.wasm.wasmPaths=new URL("models/ort/",location.href).href;ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||2):1;ort.env.wasm.proxy=false;return SC.ort=ort}
 async function scSession(v,rep){if(SC.sess[v])return SC.sess[v];const o=await scOrt();rep(0,"Đang tải mô hình "+SCM[v].n);
-let r;try{r=await fetch(SCM[v].url)}catch(e){throw new Error("Không tải được mô hình. Cần mở web qua địa chỉ http hoặc https, và có thư mục models cạnh file HTML.")}
-if(!r.ok)throw new Error("Không thấy "+SCM[v].url+" (mã "+r.status+"). Đã đưa thư mục models lên cùng chỗ với file HTML chưa?");
-const buf=new Uint8Array(await r.arrayBuffer());rep(.02,"Đang nạp mô hình");
+const m=SCM[v],urls=m.parts?Array.from({length:m.parts},(_,i)=>m.url+".part"+(i+1)):[m.url],bufs=[];
+for(let i=0;i<urls.length;i++){let r;try{r=await fetch(urls[i])}catch(e){throw new Error("Không tải được mô hình. Cần mở web qua địa chỉ http hoặc https, và có thư mục models cạnh file HTML.")}
+if(!r.ok)throw new Error("Không thấy "+urls[i]+" (mã "+r.status+"). Đã đưa thư mục models lên cùng chỗ với file HTML chưa?");
+bufs.push(new Uint8Array(await r.arrayBuffer()))}
+let buf=bufs[0];if(bufs.length>1){buf=new Uint8Array(bufs.reduce((a,b)=>a+b.length,0));let o=0;for(const b of bufs){buf.set(b,o);o+=b.length}}
+rep(.02,"Đang nạp mô hình");
 return SC.sess[v]=await o.InferenceSession.create(buf,{executionProviders:["wasm"],enableCpuMemArena:false,enableMemPattern:false})}
 /* tách nguồn rồi trả tín hiệu đơn kênh 22050 Hz cho bước phân tích. Đoạn 11 giây, chồng 25%, nối bằng đường nhạt dần tuyến tính. */
 async function scSeparate(ste,v,tgt,rep,t0,t1){
@@ -2200,4 +2203,3 @@ injectGlyphs();shell();
 </script>
 </body>
 </html>
-
